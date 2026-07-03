@@ -6,7 +6,18 @@ build-backend = "setuptools.build_meta"
 name = "mirra-core-contract"
 version = "1.0.0"
 description = "Frozen v1 interface + schemas for the MIRRA agent platform (interfaces only, no logic)."
+readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+authors = [
+    {name = "Shawn Cohen", email = "shawn@universalmediaus.com"}
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+]
 dependencies = []
 
 [tool.setuptools.packages.find]

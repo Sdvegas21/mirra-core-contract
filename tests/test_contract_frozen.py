@@ -58,7 +58,7 @@ class TestContractFrozenV1(unittest.TestCase):
         # The contract must stay generic (public/private boundary). Guard against leaks.
         import mirra_core_contract.schemas as sch
         import mirra_core_contract.interfaces as iface
-        forbidden = ["PAD", "archetype", "entry_500", "entry500", "soulprint_pad", "eos_"]
+        forbidden = ["PAD", "archetype", "entry_500", "entry500", "soulprint_pad", "eos_"]  # boundary-policy-ok: this list NAMES the banned terms to enforce the ban
         for mod in (sch, iface):
             src = open(mod.__file__, encoding="utf-8").read().lower()
             for term in forbidden:
