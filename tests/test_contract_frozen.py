@@ -119,27 +119,33 @@ EXPECTED_EXPORTS = {
 
 
 def freeze_check_dataclass(cls, expected_names):
-    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    """Exact set-equality: a removed OR added field is a contract break."""
     actual = {f.name for f in dataclasses.fields(cls)}
-    missing = expected_names - actual
-    if missing:
-        raise AssertionError(f"{cls.__name__}: frozen fields missing: {sorted(missing)}")
+    if actual != expected_names:
+        raise AssertionError(
+            f"{cls.__name__}: frozen field set changed — "
+            f"missing: {sorted(expected_names - actual)}, added: {sorted(actual - expected_names)}"
+        )
 
 
 def freeze_check_enum(enum_cls, expected_values):
-    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    """Exact set-equality: a removed OR added enum value is a contract break."""
     actual = {member.value for member in enum_cls}
-    missing = expected_values - actual
-    if missing:
-        raise AssertionError(f"{enum_cls.__name__}: frozen enum values missing: {sorted(missing)}")
+    if actual != expected_values:
+        raise AssertionError(
+            f"{enum_cls.__name__}: frozen enum values changed — "
+            f"missing: {sorted(expected_values - actual)}, added: {sorted(actual - expected_values)}"
+        )
 
 
 def freeze_check_exports(export_names, expected_names):
-    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    """Exact set-equality: a removed OR added export is a contract break."""
     actual = set(export_names)
-    missing = expected_names - actual
-    if missing:
-        raise AssertionError(f"frozen exports missing: {sorted(missing)}")
+    if actual != expected_names:
+        raise AssertionError(
+            f"frozen exports changed — "
+            f"missing: {sorted(expected_names - actual)}, added: {sorted(actual - expected_names)}"
+        )
 
 
 def _tampered_dataclass(base):
