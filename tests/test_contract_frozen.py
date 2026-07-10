@@ -65,5 +65,138 @@ class TestContractFrozenV1(unittest.TestCase):
                 self.assertNotIn(term.lower(), src, f"private concept '{term}' leaked into contract {mod.__name__}")
 
 
+# ---------------------------------------------------------------------------
+# Exact-shape freeze guard (plan of record: EVAL/08 Phase 2a).
+#
+# The checks above are presence-only (hasattr / member-present): they catch
+# removals and renames but silently PASS additions — and a contract is not
+# frozen until additive changes fail too (quiet optional fields are how a
+# frozen contract erodes).
+#
+# Committed red-first: at the commit introducing this section, the
+# freeze_check_* helpers are a faithful extraction of the presence-only
+# semantics, and the tamper-control tests FAIL — recording in git history that
+# the old guard accepts additive tampering. The next commit flips the helpers
+# to exact set-equality, turning the controls green. The controls then run on
+# every test pass as a permanent, reproducible positive control.
+# ---------------------------------------------------------------------------
+
+import dataclasses
+from enum import Enum
+
+EXPECTED_FIELDS = {
+    "AgentIdentity": {
+        "agent_id", "identity_pubkey", "soulprint_digest",
+        "created_at", "last_seen", "context",
+    },
+    "Scroll": {
+        "scroll_id", "agent_id", "subject_id", "content",
+        "qseal_signature", "qseal_prev_signature", "qseal_scheme",
+        "qseal_pubkey", "created_at",
+    },
+    "ExecutionIntent": {
+        "request_id", "agent_id", "sink_type", "target",
+        "arguments", "provenance",
+    },
+    "DecisionRecord": {
+        "request_id", "decision", "reason_code", "policy_id", "engine",
+        "witness_signature", "witness_public_key", "witness_scheme",
+    },
+    "VerificationResult": {"verified", "scheme", "reason"},
+}
+
+EXPECTED_ENUM_VALUES = {
+    "SignatureScheme": {"hmac-sha256", "ed25519"},
+    "Decision": {"allow", "block", "annotate"},
+}
+
+EXPECTED_EXPORTS = {
+    "CONTRACT_VERSION",
+    "AgentIdentity", "Scroll", "ExecutionIntent", "DecisionRecord",
+    "Decision", "VerificationResult", "SignatureScheme",
+    "IdentityResolver", "MemoryStore", "ExecutionAuthorizer", "CapabilityProvider",
+}
+
+
+def freeze_check_dataclass(cls, expected_names):
+    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    actual = {f.name for f in dataclasses.fields(cls)}
+    missing = expected_names - actual
+    if missing:
+        raise AssertionError(f"{cls.__name__}: frozen fields missing: {sorted(missing)}")
+
+
+def freeze_check_enum(enum_cls, expected_values):
+    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    actual = {member.value for member in enum_cls}
+    missing = expected_values - actual
+    if missing:
+        raise AssertionError(f"{enum_cls.__name__}: frozen enum values missing: {sorted(missing)}")
+
+
+def freeze_check_exports(export_names, expected_names):
+    """Faithful extraction of the presence-only guard: removals fail, additions pass."""
+    actual = set(export_names)
+    missing = expected_names - actual
+    if missing:
+        raise AssertionError(f"frozen exports missing: {sorted(missing)}")
+
+
+def _tampered_dataclass(base):
+    """A structurally faithful variant of `base` carrying ONE smuggled extra field."""
+    return dataclasses.make_dataclass(
+        "Tampered" + base.__name__,
+        [("smuggled_extra", str, dataclasses.field(default=""))],
+        bases=(base,),
+        frozen=base.__dataclass_params__.frozen,
+    )
+
+
+class TestContractExactShapeV1(unittest.TestCase):
+    """The frozen v1 shape, asserted exactly — additions fail, not just removals."""
+
+    def test_dataclass_field_sets(self):
+        for name, expected in EXPECTED_FIELDS.items():
+            with self.subTest(cls=name):
+                freeze_check_dataclass(getattr(c, name), expected)
+
+    def test_enum_value_sets(self):
+        for name, expected in EXPECTED_ENUM_VALUES.items():
+            with self.subTest(enum=name):
+                freeze_check_enum(getattr(c, name), expected)
+
+    def test_export_set(self):
+        freeze_check_exports(c.__all__, EXPECTED_EXPORTS)
+
+
+class TestFreezeGuardRejectsAdditions(unittest.TestCase):
+    """Reproducible positive control: the guard must REJECT additive tampering.
+
+    Red against the presence-only guard; green once the guard asserts exact
+    set-equality. Runs forever after, proving the guard can still fail.
+    """
+
+    def test_added_dataclass_field_is_rejected(self):
+        for name, expected in EXPECTED_FIELDS.items():
+            with self.subTest(cls=name):
+                tampered = _tampered_dataclass(getattr(c, name))
+                with self.assertRaises(AssertionError, msg=f"{name}: additive field NOT rejected"):
+                    freeze_check_dataclass(tampered, expected)
+
+    def test_added_enum_member_is_rejected(self):
+        for name, expected in EXPECTED_ENUM_VALUES.items():
+            with self.subTest(enum=name):
+                members = {m.name: m.value for m in getattr(c, name)}
+                members["SMUGGLED"] = "smuggled-value"
+                tampered = Enum("Tampered" + name, members)
+                with self.assertRaises(AssertionError, msg=f"{name}: additive member NOT rejected"):
+                    freeze_check_enum(tampered, expected)
+
+    def test_added_export_is_rejected(self):
+        tampered_exports = list(c.__all__) + ["SmuggledExport"]
+        with self.assertRaises(AssertionError, msg="additive export NOT rejected"):
+            freeze_check_exports(tampered_exports, EXPECTED_EXPORTS)
+
+
 if __name__ == "__main__":
     unittest.main()
